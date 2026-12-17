@@ -241,15 +241,15 @@ function renderShell() {
         <button class="btn btn-ghost !px-3" title="Keluar" onclick="disconnect()">${ic('log-out', 18)}</button>
       </div>
     </div>
-    <div class="max-w-6xl mx-auto px-4 md:px-6 pb-2 grid grid-cols-3 gap-1 sm:flex">
-      ${[['arsip', 'file-text', 'Arsip Surat', 'Arsip'], ['spt', 'file-signature', 'Surat Tugas (SPT)', 'SPT'], ['kode', 'folder-tree', 'Klasifikasi', 'Klasifikasi']].map(([v, i, l, short]) =>
+    <div class="max-w-6xl mx-auto px-4 md:px-6 pb-2 grid grid-cols-4 gap-1 sm:flex">
+      ${[['arsip', 'file-text', 'Arsip Surat', 'Arsip'], ['spt', 'file-signature', 'Surat Tugas (SPT)', 'SPT'], ['kode', 'folder-tree', 'Klasifikasi', 'Klasifikasi'], ['pdf', 'files', 'Gabung PDF', 'PDF']].map(([v, i, l, short]) =>
         `<button onclick="setView('${v}')" class="btn min-w-0 !flex-col sm:!flex-row !justify-center !gap-0.5 sm:!gap-2 !px-1 sm:!px-4 !py-2 sm:whitespace-nowrap ${S.view === v ? 'bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'btn-ghost'}">${ic(i, 18)} <span class="text-[11px] sm:text-sm leading-tight"><span class="sm:hidden">${short}</span><span class="hidden sm:inline">${l}</span></span></button>`).join('')}
     </div>
   </header>
   <main class="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-32" id="content"></main>
-  <button onclick="openForm()" class="no-print ${S.view === 'spt' ? 'hidden' : ''} fixed bottom-6 right-5 md:bottom-8 md:right-8 z-50 h-14 md:h-16 pl-5 pr-6 rounded-3xl btn-primary flex items-center gap-2 font-extrabold text-sm hover:scale-105 active:scale-95 transition">${ic('plus', 22)} <span class="hidden sm:inline">Nomor Baru</span></button>`;
+  <button onclick="openForm()" class="no-print ${S.view === 'spt' || S.view === 'pdf' ? 'hidden' : ''} fixed bottom-6 right-5 md:bottom-8 md:right-8 z-50 h-14 md:h-16 pl-5 pr-6 rounded-3xl btn-primary flex items-center gap-2 font-extrabold text-sm hover:scale-105 active:scale-95 transition">${ic('plus', 22)} <span class="hidden sm:inline">Nomor Baru</span></button>`;
   renderStatus();
-  if (S.view === 'arsip') renderArsip(); else if (S.view === 'spt') renderSpt(); else renderKode();
+  if (S.view === 'arsip') renderArsip(); else if (S.view === 'spt') renderSpt(); else if (S.view === 'pdf') renderPdf(); else renderKode();
   icons();
 }
 
@@ -1305,6 +1305,120 @@ function paperHtml() {
 
 /* ============================== START ============================ */
 boot();
+</script>
+<script>
+/* ======================= GABUNG & KOMPRES PDF ==================== */
+(() => {
+  const P = { files: [], pct: 40, busy: false, msg: '', result: null, from: null };
+  const size = (b) => b < 1048576 ? (b / 1024).toFixed(0) + ' KB' : (b / 1048576).toFixed(2) + ' MB';
+  const libs = {};
+  const lib = (src) => libs[src] || (libs[src] = new Promise((ok, no) => {
+    const el = document.createElement('script'); el.src = 'https://cdnjs.cloudflare.com/ajax/libs/' + src;
+    el.onload = ok; el.onerror = () => { delete libs[src]; el.remove(); no(new Error('Library PDF gagal dimuat. Periksa koneksi internet.')); };
+    document.head.appendChild(el);
+  }));
+  const say = (m) => { P.msg = m; const el = $('#pdfMsg'); if (el) el.textContent = m; };
+  const reset = () => { P.result = null; P.msg = ''; };
+  const draw = () => { if (S.view === 'pdf' && $('#content')) window.renderPdf(); };
+  const move = (a, b) => { if (P.busy || b < 0 || b >= P.files.length) return; P.files.splice(b, 0, P.files.splice(a, 1)[0]); reset(); draw(); };
+  const add = (list) => {
+    if (P.busy) return;
+    const all = [...list], ok = all.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    P.files.push(...ok); reset(); if (ok.length < all.length) P.msg = 'Hanya file PDF yang ditambahkan.'; draw();
+  };
+
+  window.renderPdf = () => {
+    const off = P.busy ? 'disabled' : '';
+    $('#content').innerHTML = `<div class="max-w-2xl mx-auto card p-5 md:p-6 space-y-4">
+      <h2 class="text-2xl font-extrabold tracking-tight">Gabung &amp; Kompres PDF</h2>
+      <button id="pdfDrop" class="w-full py-10 px-4 rounded-2xl border-2 border-dashed border-violet-300 dark:border-violet-700 text-sm font-bold text-slate-500" ${off}>Seret file PDF ke sini, atau klik untuk memilih</button>
+      <input id="pdfPick" type="file" accept="application/pdf,.pdf" multiple hidden>
+      <div id="pdfList" class="space-y-2"></div>
+      <label class="label" for="pdfPct">Kompres ukuran sebesar <span id="pdfNum">${P.pct}</span>%</label>
+      <input id="pdfPct" type="range" min="0" max="90" value="${P.pct}" class="w-full accent-violet-600" ${off}>
+      <p class="text-xs text-slate-400">0% hanya menggabungkan. Di atas 0%, halaman bisa diubah menjadi gambar sehingga teks tidak bisa dicari atau disalin. File tidak dikirim ke server.</p>
+      <button id="pdfRun" class="btn btn-primary w-full py-3.5" ${P.busy || !P.files.length ? 'disabled' : ''}>Proses PDF</button>
+      <p id="pdfMsg" role="status" class="text-sm font-semibold"></p>
+      ${P.result ? '<button id="pdfSave" class="btn btn-ok w-full py-3.5">Unduh hasil</button>' : ''}</div>`;
+    say(P.msg);
+    P.files.forEach((f, i) => {
+      const row = document.createElement('div');
+      row.draggable = !P.busy; row.className = 'flex items-center gap-2 p-2 rounded-2xl bg-slate-50 dark:bg-slate-800/60 cursor-grab';
+      row.innerHTML = `<span class="flex-1 min-w-0 truncate text-sm font-bold">${i + 1}. ${esc(f.name)}</span><span class="text-xs text-slate-400">${size(f.size)}</span>`;
+      [['↑', 'Naikkan', () => move(i, i - 1)], ['↓', 'Turunkan', () => move(i, i + 1)], ['✕', 'Hapus', () => { P.files.splice(i, 1); reset(); draw(); }]].forEach(([t, l, fn]) => {
+        const b = document.createElement('button'); b.className = 'btn btn-soft !px-3 !py-1'; b.textContent = t; b.title = l; b.disabled = P.busy; b.onclick = fn; row.appendChild(b);
+      });
+      row.ondragstart = (e) => { P.from = i; e.dataTransfer.setData('text/plain', i); };
+      row.ondragend = () => { P.from = null; };
+      row.ondrop = (e) => { if (P.from !== null) { e.preventDefault(); e.stopPropagation(); move(P.from, i); P.from = null; } };
+      $('#pdfList').appendChild(row);
+    });
+    $('#pdfDrop').onclick = () => $('#pdfPick').click();
+    $('#pdfPick').onchange = (e) => add(e.target.files);
+    $('#pdfPct').oninput = (e) => { P.pct = +e.target.value; $('#pdfNum').textContent = P.pct; reset(); say(''); if ($('#pdfSave')) $('#pdfSave').remove(); };
+    $('#pdfRun').onclick = run;
+    if (P.result) $('#pdfSave').onclick = () => {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(P.result); a.download = 'hasil-gabungan.pdf';
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    };
+  };
+  addEventListener('dragover', (e) => { if (S.view === 'pdf' && $('#pdfDrop')) e.preventDefault(); });
+  addEventListener('drop', (e) => { if (S.view === 'pdf' && $('#pdfDrop')) { e.preventDefault(); if (e.dataTransfer.files.length) add(e.dataTransfer.files); } });
+
+  async function merge() {
+    const out = await PDFLib.PDFDocument.create();
+    for (const f of P.files) {
+      try {
+        const src = await PDFLib.PDFDocument.load(await f.arrayBuffer());
+        (await out.copyPages(src, src.getPageIndices())).forEach((p) => out.addPage(p));
+      } catch (e) { throw new Error('"' + f.name + '" tidak bisa dibaca (rusak atau terkunci).'); }
+    }
+    return out.save();
+  }
+  // [skala, kualitas JPEG], dari paling tajam ke paling kecil
+  const levels = [[2.2, .85], [2, .75], [1.7, .7], [1.5, .6], [1.25, .55], [1.1, .45], [.9, .4], [.75, .3]];
+  async function raster(doc, [scale, q], label) {
+    const out = await PDFLib.PDFDocument.create(), c = document.createElement('canvas');
+    for (let n = 1; n <= doc.numPages; n++) {
+      say(label + ': halaman ' + n + ' dari ' + doc.numPages);
+      const page = await doc.getPage(n), base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(scale, 4000 / Math.max(base.width, base.height)) });
+      c.width = vp.width; c.height = vp.height;
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp, background: '#fff' }).promise;
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', q));
+      const img = await out.embedJpg(await blob.arrayBuffer());
+      out.addPage([base.width, base.height]).drawImage(img, { x: 0, y: 0, width: base.width, height: base.height });
+      page.cleanup();
+    }
+    return out.save();
+  }
+  async function run() {
+    P.busy = true; reset(); P.msg = 'Menggabungkan…'; draw();
+    try {
+      await lib('pdf-lib/1.17.1/pdf-lib.min.js');
+      const total = P.files.reduce((a, f) => a + f.size, 0), target = total * (1 - P.pct / 100);
+      let best = await merge(), image = false, hit = !P.pct || best.length <= target;
+      if (!hit) {
+        await lib('pdf.js/3.11.174/pdf.min.js'); await lib('pdf.js/3.11.174/pdf.worker.min.js');
+        const task = pdfjsLib.getDocument({ data: best.slice(), isEvalSupported: false });
+        const doc = await task.promise;
+        let lo = 0, hi = levels.length - 1, step = 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1, bytes = await raster(doc, levels[mid], 'Mengompres, percobaan ' + step++);
+          const fits = bytes.length <= target;
+          if (fits || (!hit && bytes.length < best.length)) { best = bytes; image = true; }
+          if (fits) { hit = true; hi = mid - 1; } else lo = mid + 1;
+        }
+        await task.destroy();
+      }
+      P.result = new Blob([best], { type: 'application/pdf' });
+      const saved = Math.round((1 - best.length / total) * 100);
+      P.msg = size(total) + ' menjadi ' + size(best.length) + (saved >= 0 ? ' (berkurang ' + saved + '%).' : ' (bertambah ' + (-saved) + '%).') +
+        (hit ? '' : ' Target ' + P.pct + '% tidak tercapai; ini hasil terkecil.') + (image ? ' Halaman disimpan sebagai gambar.' : '');
+    } catch (e) { P.msg = 'Gagal: ' + e.message; }
+    P.busy = false; draw();
+  }
+})();
 </script>
 </body>
 </html>
