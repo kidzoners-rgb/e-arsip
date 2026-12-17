@@ -867,6 +867,8 @@ async function sptSimpan() {
     const i = S.sptList.findIndex((x) => x.id === rec.id);
     if (i >= 0) S.sptList[i] = rec; else S.sptList.unshift(rec);
     cacheSptList(); toast(i >= 0 ? 'Perubahan SPT disimpan' : 'SPT disimpan ke riwayat');
+    // Setelah tersimpan, buka SPT baru agar arsip tidak tertimpa (kecuali isian berubah selagi menyimpan)
+    if (sptSnap(S.spt) === snap) { S.spt = sptDefault(); if (S.view === 'spt' && S.sptMode === 'edit') { S.sptBusy = false; renderSpt(); scrollTo({ top: 0 }); } }
   } catch (e) { toast(backendOld(e), 'err'); }
   finally { S.sptBusy = false; saveSpt(); }
 }
@@ -964,11 +966,12 @@ function renderRiwayatList() {
 function ambilNomor(id) {
   const a = S.arsip.find((x) => x.id === id); if (!a) return;
   if (!S.spt) S.spt = loadSpt();
-  if (S.spt.id) S.spt = sptDefault(); // jangan menimpa SPT yang sudah tersimpan
+  if (!sptConfirmDiscard()) return;
+  S.spt = sptDefault(); // selalu mulai dari SPT baru
   S.sptMode = 'edit';
   S.spt.noSurat = a.nomorSuratFull;
   S.spt.tanggal = a.tanggal;
-  if (!(S.spt.kegiatan || '').trim() && a.keterangan) S.spt.kegiatan = a.keterangan; // hanya jika masih kosong
+  S.spt.kegiatan = a.keterangan || '';
   S.spt.step = 1; saveSpt();
   S.view = 'spt'; renderShell(); scrollTo({ top: 0 });
   toast('Nomor ' + a.nomorSuratFull + ' masuk ke SPT');
@@ -1021,6 +1024,23 @@ function renderSpt() {
   if (!S.guruFresh) { S.guruFresh = true; loadGuru(true); } // segarkan data guru sekali per sesi
 }
 
+const isoToDmy = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.split('-').reverse().join('/') : (v || '');
+const sptDate = (label, key) =>
+  `<div><label class="label">${label}</label><input type="text" inputmode="numeric" maxlength="10" class="input" value="${esc(isoToDmy(S.spt[key]))}" placeholder="dd/mm/yyyy" oninput="sptSetDate('${key}',this)"></div>`;
+function sptSetDate(key, el) {
+  if (el.selectionStart === el.value.length) { // sisipkan garis miring otomatis
+    let v = el.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2}\/\d{2})(\d)/, '$1/$2');
+    el.value = v.slice(0, 10);
+  }
+  const m = el.value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  let iso = '';
+  if (m) {
+    const d = new Date(+m[3], +m[2] - 1, +m[1]);
+    if (d.getDate() === +m[1] && d.getMonth() === +m[2] - 1) iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  el.classList.toggle('!border-rose-500', !!el.value && !iso);
+  sptSet(key, iso);
+}
 const sptInput = (label, key, ph = '', type = 'text') =>
   `<div><label class="label">${label}</label><input type="${type}" class="input" value="${esc(S.spt[key])}" placeholder="${esc(ph)}" oninput="sptSet('${key}',this.value)"></div>`;
 
@@ -1038,7 +1058,7 @@ function renderSptForm() {
   if (st === 1) {
     body = `<div class="space-y-4">
       ${sptInput('Nomor surat', 'noSurat', 'Klik “Ambil Nomor” di Arsip Surat')}
-      ${sptInput('Tanggal surat', 'tanggal', '', 'date')}
+      ${sptDate('Tanggal surat', 'tanggal')}
       <div class="rounded-2xl bg-violet-50/70 dark:bg-violet-500/10 border border-violet-100 dark:border-violet-500/20 p-3.5 text-xs font-semibold text-violet-700 dark:text-violet-300 leading-relaxed">
         ${ic('lightbulb', 14, 'inline')} Nomor terisi otomatis dari tombol <b>Ambil Nomor</b> di daftar Arsip Surat.
         <button class="underline font-extrabold ml-1" onclick="setView('arsip')">Buka Arsip Surat</button></div></div>`;
@@ -1063,7 +1083,7 @@ function renderSptForm() {
       <div><label class="label">Nama kegiatan</label><textarea rows="3" class="input resize-none" placeholder="mis. Bimtek Digitalisasi Pembelajaran…" oninput="sptSet('kegiatan',this.value)">${esc(t.kegiatan)}</textarea></div>
       <div class="rounded-2xl bg-violet-50/70 dark:bg-violet-500/10 border border-violet-100 dark:border-violet-500/20 p-3.5 space-y-3">
         <label class="flex items-center gap-2.5 cursor-pointer text-xs font-extrabold text-violet-700 dark:text-violet-300"><input type="checkbox" class="w-4 h-4 accent-violet-600" ${t.dinas ? 'checked' : ''} onchange="sptSet('dinas',this.checked);renderSptForm()"> Berdasarkan surat dinas / atasan</label>
-        ${t.dinas ? `<div class="space-y-2.5">${sptInput('Pejabat pembuat', 'pejabat')}<div class="grid grid-cols-2 gap-2">${sptInput('Nomor surat', 'noDinas', '400.3/123/X/2026')}${sptInput('Tanggal surat', 'tglDinas', '25 Oktober 2026')}</div></div>` : ''}</div>
+        ${t.dinas ? `<div class="space-y-2.5">${sptInput('Pejabat pembuat', 'pejabat')}<div class="grid grid-cols-2 gap-2">${sptInput('Nomor surat', 'noDinas', '400.3/123/X/2026')}${sptDate('Tanggal surat', 'tglDinas')}</div></div>` : ''}</div>
       <div class="rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-100 dark:border-emerald-500/20 p-3.5">
         <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 mb-2">Pengesahan dokumen</p>
         <div class="grid grid-cols-2 gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
@@ -1074,10 +1094,10 @@ function renderSptForm() {
   }
 
   f.innerHTML = `
-    <div class="flex items-center justify-between mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
       <div><h2 class="text-base font-extrabold">Form SPT Guru</h2><p class="text-[11px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">Pengaturan data penugasan</p></div>
-      <div class="flex gap-1.5"><button class="btn btn-soft !py-2 !px-3 text-xs" onclick="sptRiwayat()" title="Lihat riwayat SPT">${ic('history', 14)} Riwayat</button>
-        <button class="btn btn-ghost !py-2 !px-2.5 text-xs" onclick="sptNew()" title="Mulai SPT baru">${ic('file-plus', 15)}</button></div></div>
+      <div class="flex flex-wrap justify-end gap-1.5"><button class="btn btn-soft !py-2 !px-3 text-xs" onclick="sptRiwayat()" title="Lihat riwayat SPT">${ic('history', 14)} Riwayat</button>
+        <button class="btn btn-ok !py-2 !px-3 text-xs shadow-lg shadow-emerald-500/30 whitespace-nowrap" onclick="sptNew()" title="Mulai SPT baru">${ic('file-plus', 15)} SPT Baru</button></div></div>
     <div id="sptStatus" class="flex items-center justify-between gap-2 mb-4"></div>
     ${stepper}${body}
     <div class="flex gap-2 pt-5 mt-5 border-t border-slate-100 dark:border-slate-800">
@@ -1271,7 +1291,7 @@ function paperHtml() {
     const g = S.guru.find((x) => x.nama === nm);
     return `<tr><td style="text-align:center">${i + 1}.</td><td style="font-weight:700">${esc(g ? g.nama : nm) || '...'}</td><td style="text-align:center">${esc(g && g.nip) || '-'}</td><td>${esc(g && g.jabatan) || '-'}</td></tr>`;
   }).join('');
-  const dinas = t.dinas ? `, berdasarkan surat dari ${esc(t.pejabat) || '...'} Nomor: ${esc(t.noDinas) || '...'} Tanggal ${esc(t.tglDinas) || '...'}` : '';
+  const dinas = t.dinas ? `, berdasarkan surat dari ${esc(t.pejabat) || '...'} Nomor: ${esc(t.noDinas) || '...'} Tanggal ${/^\d{4}-\d{2}-\d{2}$/.test(t.tglDinas) ? fmtLong(t.tglDinas) : esc(t.tglDinas) || '...'}` : '';
   return `
   <div style="margin:0 -1.4cm 14px;width:calc(100% + 2.8cm)"><img src="kop%20surat.png" alt="Kop surat" onload="fitPaper()" style="display:block;width:784px;max-width:none;height:auto;margin:0 auto"></div>
   <div style="text-align:center;margin:22px 0">
