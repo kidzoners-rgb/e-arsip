@@ -241,15 +241,15 @@ function renderShell() {
         <button class="btn btn-ghost !px-3" title="Keluar" onclick="disconnect()">${ic('log-out', 18)}</button>
       </div>
     </div>
-    <div class="max-w-6xl mx-auto px-4 md:px-6 pb-2 grid grid-cols-4 gap-1 sm:flex">
-      ${[['arsip', 'file-text', 'Arsip Surat', 'Arsip'], ['spt', 'file-signature', 'Surat Tugas (SPT)', 'SPT'], ['kode', 'folder-tree', 'Klasifikasi', 'Klasifikasi'], ['pdf', 'files', 'Gabung PDF', 'PDF']].map(([v, i, l, short]) =>
+    <div class="max-w-6xl mx-auto px-4 md:px-6 pb-2 grid grid-cols-5 gap-1 sm:flex">
+      ${[['arsip', 'file-text', 'Arsip Surat', 'Arsip'], ['spt', 'file-signature', 'Surat Tugas (SPT)', 'SPT'], ['kode', 'folder-tree', 'Klasifikasi', 'Klasifikasi'], ['lain', 'mail-plus', 'Surat Lainnya', 'Lainnya'], ['pdf', 'files', 'Gabung PDF', 'PDF']].map(([v, i, l, short]) =>
         `<button onclick="setView('${v}')" class="btn min-w-0 !flex-col sm:!flex-row !justify-center !gap-0.5 sm:!gap-2 !px-1 sm:!px-4 !py-2 sm:whitespace-nowrap ${S.view === v ? 'bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300' : 'btn-ghost'}">${ic(i, 18)} <span class="text-[11px] sm:text-sm leading-tight"><span class="sm:hidden">${short}</span><span class="hidden sm:inline">${l}</span></span></button>`).join('')}
     </div>
   </header>
   <main class="max-w-6xl mx-auto px-4 md:px-6 py-6 pb-32" id="content"></main>
-  <button onclick="openForm()" class="no-print ${S.view === 'spt' || S.view === 'pdf' ? 'hidden' : ''} fixed bottom-6 right-5 md:bottom-8 md:right-8 z-50 h-14 md:h-16 pl-5 pr-6 rounded-3xl btn-primary flex items-center gap-2 font-extrabold text-sm hover:scale-105 active:scale-95 transition">${ic('plus', 22)} <span class="hidden sm:inline">Nomor Baru</span></button>`;
+  <button onclick="openForm()" class="no-print ${S.view === 'spt' || S.view === 'pdf' || S.view === 'lain' ? 'hidden' : ''} fixed bottom-6 right-5 md:bottom-8 md:right-8 z-50 h-14 md:h-16 pl-5 pr-6 rounded-3xl btn-primary flex items-center gap-2 font-extrabold text-sm hover:scale-105 active:scale-95 transition">${ic('plus', 22)} <span class="hidden sm:inline">Nomor Baru</span></button>`;
   renderStatus();
-  if (S.view === 'arsip') renderArsip(); else if (S.view === 'spt') renderSpt(); else if (S.view === 'pdf') renderPdf(); else renderKode();
+  if (S.view === 'arsip') renderArsip(); else if (S.view === 'spt') renderSpt(); else if (S.view === 'pdf') renderPdf(); else if (S.view === 'lain') renderLain(); else renderKode();
   icons();
 }
 
@@ -993,7 +993,7 @@ async function loadGuru(silent) {
     if (!silent || !S.guru.length) toast(S.guruMsg.text, 'err');
   } finally {
     S.guruBusy = false;
-    if (S.view === 'spt') { renderSptForm(); updatePaper(); }
+    if (S.view === 'spt') { renderSptForm(); updatePaper(); } if (S.view === 'lain' && window.renderLain) renderLain();
   }
 }
 
@@ -1438,6 +1438,148 @@ boot();
     } catch (e) { P.msg = 'Gagal: ' + e.message; }
     P.busy = false; draw();
   }
+})();
+</script>
+<script>
+/* ============ SURAT LAINNYA: SURAT KETERANGAN JUARA ============== */
+(() => {
+  const SHEET = { id: '1CAItXbRmQzNDCgRyJRfYgpgSt489WXmBTtAxxkO4G04', gid: '1319661918' };
+  const KEY = { data: 'earsip_lain', siswa: 'earsip_siswa' };
+  const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+  const blank = () => ({ noSurat: '', tanggal: today(), dasarTgl: '', nama: '', tempat: '', lahir: '', nisn: '', kelas: '', ortu: '',
+    peringkat: '1', predikat: 'Umum', jumlah: '', kelasAngka: '', tahun: '2025/2026', semester: 'Genap', ttd: true, stempel: true });
+  const L = { d: blank(), siswa: [], busy: false, msg: '', sub: 'juara' };
+  try { L.d = { ...blank(), ...JSON.parse(localStorage.getItem(KEY.data) || '{}') }; } catch {}
+  try { L.siswa = JSON.parse(localStorage.getItem(KEY.siswa) || '[]'); } catch {}
+  const save = () => { try { localStorage.setItem(KEY.data, JSON.stringify(L.d)); } catch {} };
+  const dmy = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v.split('-').reverse().join('/') : (v || '');
+  const toIso = (s) => { const m = (s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (!m) return '';
+    const d = new Date(+m[3], +m[2] - 1, +m[1]); return d.getDate() === +m[1] && d.getMonth() === +m[2] - 1 ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; };
+  const long2 = (iso) => { const [y, m, d] = (iso || '').split('-').map(Number); return y ? `${String(d).padStart(2, '0')} ${MONTHS_FULL[m - 1]} ${y}` : '...'; };
+  const title = (n) => n === n.toUpperCase() ? n.toLowerCase().replace(/(^|[\s.])(\S)/g, (m, a, b) => a + b.toUpperCase()) : n;
+
+  /* ---- Data siswa dari Google Sheets (JSONP, sheet harus bisa dilihat siapa saja yang punya link) ---- */
+  function loadSiswa(silent) {
+    if (L.busy) return; L.busy = true; L.msg = 'Memuat data siswa…'; head();
+    const cb = '__siswa' + Date.now(), s = document.createElement('script');
+    const done = (ok, text) => { L.busy = false; L.msg = text; delete window[cb]; s.remove(); clearTimeout(tm); if (ok && S.view === 'lain') form(); else head(); if (!ok && !silent) toast(text, 'err'); };
+    const tm = setTimeout(() => done(false, 'Gagal memuat data siswa (waktu habis). Pastikan sheet dibagikan "siapa saja yang memiliki link".'), 15000);
+    window[cb] = (r) => {
+      if (r.status !== 'ok') return done(false, 'Sheet tidak bisa dibaca: ' + ((r.errors || [])[0] || {}).message);
+      const val = (c) => { if (!c || c.v == null) return ''; if (typeof c.v === 'string' && c.v.startsWith('Date(')) return c.f || ''; return typeof c.v === 'number' ? String(Math.round(c.v)) : String(c.v).trim(); };
+      const idx = {}; r.table.cols.forEach((c, i) => { idx[(c.label || '').trim().toLowerCase()] = i; });
+      if (idx.nama === undefined) return done(false, 'Kolom "Nama" tidak ditemukan di sheet.');
+      const g = (row, k) => val(row.c[idx[k]]);
+      L.siswa = r.table.rows.map((row) => row.c && ({ nama: g(row, 'nama'), nisn: g(row, 'nisn'), jk: g(row, 'jk'), tempat: g(row, 'tempat lahir'),
+        lahir: toIso(g(row, 'tanggal lahir')), ayah: g(row, 'ayah'), ibu: g(row, 'ibu'), kelas: g(row, 'kelas') })).filter((x) => x && x.nama);
+      try { localStorage.setItem(KEY.siswa, JSON.stringify(L.siswa)); } catch {}
+      done(true, L.siswa.length + ' siswa dimuat dari Google Sheets'); if (!silent) toast('Data siswa diperbarui');
+    };
+    s.onerror = () => done(false, 'Gagal memuat data siswa. Periksa koneksi internet dan izin berbagi sheet.');
+    s.src = `https://docs.google.com/spreadsheets/d/${SHEET.id}/gviz/tq?gid=${SHEET.gid}&headers=1&tqx=responseHandler:${cb}`;
+    document.head.appendChild(s);
+  }
+  const label = (x) => `${x.nama} (${x.kelas || '-'})`;
+  function pick(v) {
+    const x = L.siswa.find((s) => label(s) === v); if (!x) return;
+    const d = L.d, roman = (x.kelas || '').replace(/[AB]$/i, '').toUpperCase();
+    Object.assign(d, { nama: title(x.nama), tempat: title(x.tempat), lahir: x.lahir, nisn: x.nisn, kelas: x.kelas, ortu: title(x.ayah || x.ibu || ''),
+      kelasAngka: ROMAN[roman] ? String(ROMAN[roman]) : d.kelasAngka });
+    if (ROMAN[roman]) d.jumlah = String(L.siswa.filter((s) => (s.kelas || '').replace(/[AB]$/i, '').toUpperCase() === roman).length);
+    save(); form(); paper();
+  }
+
+  /* ---- Tampilan ---- */
+  const txt = (lbl, k, ph = '') => `<div><label class="label">${lbl}</label><input class="input" value="${esc(L.d[k])}" placeholder="${esc(ph)}" oninput="lainSet('${k}',this.value)"></div>`;
+  const dt = (lbl, k) => `<div><label class="label">${lbl}</label><input class="input" inputmode="numeric" maxlength="10" value="${esc(dmy(L.d[k]))}" placeholder="dd/mm/yyyy" oninput="lainDate('${k}',this)"></div>`;
+  const chk = (lbl, k) => `<label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" class="w-4 h-4 accent-violet-600" ${L.d[k] ? 'checked' : ''} onchange="lainSet('${k}',this.checked)"> ${lbl}</label>`;
+  window.lainSet = (k, v) => { L.d[k] = v; save(); paper(); };
+  window.lainDate = (k, el) => {
+    if (el.selectionStart === el.value.length) el.value = el.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2}\/\d{2})(\d)/, '$1/$2').slice(0, 10);
+    const iso = toIso(el.value); el.classList.toggle('!border-rose-500', !!el.value && !iso); lainSet(k, iso);
+  };
+  window.lainPick = pick; window.lainRefresh = () => loadSiswa(false);
+  window.lainNew = () => { if (!confirm('Mulai surat baru? Isian saat ini akan dikosongkan.')) return; const keep = { tahun: L.d.tahun, semester: L.d.semester }; L.d = { ...blank(), ...keep }; save(); form(); paper(); scrollTo({ top: 0 }); };
+  window.lainArsip = (id) => { const a = S.arsip.find((x) => x.id === id); if (!a) return; L.d.noSurat = a.nomorSuratFull; L.d.tanggal = a.tanggal; save(); form(); paper(); };
+  window.lainCetak = () => { const old = document.title; document.title = 'Surat Keterangan ' + (L.d.nama || '').trim(); window.print(); setTimeout(() => { document.title = old; }, 600); };
+
+  function head() { const el = $('#lainMsg'); if (el) el.textContent = L.msg; const b = $('#lainRef'); if (b) b.disabled = L.busy; }
+  function form() {
+    const f = $('#lainForm'); if (!f) return;
+    const arsip = [...(S.arsip || [])].sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || '')).slice(0, 40);
+    f.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div><h2 class="text-base font-extrabold">Surat Keterangan Juara</h2><p class="text-[11px] font-bold uppercase tracking-widest text-slate-400 mt-0.5">Isi data surat</p></div>
+        <button class="btn btn-ok !py-2 !px-3 text-xs shadow-lg shadow-emerald-500/30 whitespace-nowrap" onclick="lainNew()">${ic('file-plus', 15)} Surat Baru</button></div>
+      <div class="space-y-4">
+        <p class="label !mb-0">1. Nomor &amp; tanggal</p>
+        <div><label class="label">Ambil dari Arsip Surat (opsional)</label><select class="input" onchange="lainArsip(this.value)"><option value="">— pilih nomor —</option>${arsip.map((a) => `<option value="${esc(a.id)}">${esc(a.nomorSuratFull)} · ${esc((a.keterangan || '').slice(0, 30))}</option>`).join('')}</select></div>
+        ${txt('Nomor surat', 'noSurat', '400.3.11.1/5/VI/2026')}${dt('Tanggal surat', 'tanggal')}${dt('Tanggal rapat dewan guru', 'dasarTgl')}
+        <p class="label !mb-0 pt-2">2. Data siswa</p>
+        <div><div class="flex items-center justify-between gap-2"><label class="label">Cari siswa (ketik nama)</label>
+          <button id="lainRef" class="text-xs font-extrabold text-violet-600 mb-1.5" onclick="lainRefresh()" ${L.busy ? 'disabled' : ''}>↻ Muat ulang</button></div>
+          <input class="input" list="lainSiswa" placeholder="Ketik nama siswa…" oninput="lainPick(this.value)" autocomplete="off">
+          <datalist id="lainSiswa">${L.siswa.map((x) => `<option value="${esc(label(x))}"></option>`).join('')}</datalist>
+          <p id="lainMsg" class="text-xs text-slate-400 mt-1.5">${esc(L.msg)}</p></div>
+        ${txt('Nama', 'nama')}<div class="grid grid-cols-2 gap-3">${txt('Tempat lahir', 'tempat')}${dt('Tanggal lahir', 'lahir')}</div>
+        <div class="grid grid-cols-2 gap-3">${txt('NISN', 'nisn')}${txt('Kelas', 'kelas', 'VIA')}</div>${txt('Orang tua', 'ortu')}
+        <p class="label !mb-0 pt-2">3. Prestasi</p>
+        <div class="grid grid-cols-2 gap-3">${txt('Peringkat', 'peringkat')}${txt('Keterangan', 'predikat', 'Umum')}</div>
+        <div class="grid grid-cols-2 gap-3">${txt('Jumlah siswa', 'jumlah')}${txt('Kelas (angka)', 'kelasAngka', '6')}</div>
+        <div class="grid grid-cols-2 gap-3">${txt('Tahun pelajaran', 'tahun')}${txt('Semester', 'semester', 'Genap')}</div>
+        <div class="flex gap-5 pt-1">${chk('Tanda tangan', 'ttd')}${chk('Stempel', 'stempel')}</div>
+        <button class="btn btn-ok w-full py-3.5" onclick="lainCetak()">${ic('printer', 18)} Cetak / PDF</button></div>`;
+    icons();
+  }
+  function paper() {
+    const p = $('#printable-area'); if (!p) return;
+    const d = L.d, K = kepsek(), v = (x) => esc(x) || '...';
+    p.innerHTML = `
+    <div style="margin:0 -1.4cm 14px;width:calc(100% + 2.8cm)"><img src="kop%20surat.png" alt="Kop surat" onload="fitPaper()" style="display:block;width:784px;max-width:none;height:auto;margin:0 auto"></div>
+    <div style="text-align:center;margin:22px 0">
+      <div style="font-weight:700;text-decoration:underline;font-size:14pt;letter-spacing:.05em">SURAT KETERANGAN</div>
+      <div style="margin-top:4px">Nomor : ${v(d.noSurat)}</div></div>
+    <p>Yang bertanda tangan dibawah ini:</p>
+    <table class="kv" style="margin:6px 0 8px 16px">
+      <tr><td style="width:112px">Nama</td><td style="width:16px">:</td><td style="font-weight:700">${esc(K.nama)}</td></tr>
+      <tr><td>NIP</td><td>:</td><td>${esc(K.nip)}</td></tr>
+      <tr><td>Jabatan</td><td>:</td><td>Kepala ${esc(K.unit)}</td></tr></table>
+    <p style="text-align:justify">berdasarkan hasil rapat dewan guru tanggal ${long2(d.dasarTgl).replace(/^0/, '')}, dengan ini menyatakan bahwa;</p>
+    <table class="kv" style="margin:6px 0 8px 16px">
+      <tr><td style="width:128px">Nama</td><td style="width:16px">:</td><td style="font-weight:700">${v(d.nama)}</td></tr>
+      <tr><td>Tempat/Tgl lahir</td><td>:</td><td>${v(d.tempat)}, ${long2(d.lahir)}</td></tr>
+      <tr><td>NISN</td><td>:</td><td>${v(d.nisn)}</td></tr>
+      <tr><td>Kelas</td><td>:</td><td>${v(d.kelas)}</td></tr>
+      <tr><td>Orang Tua</td><td>:</td><td>${v(d.ortu)}</td></tr></table>
+    <p style="text-align:justify">merupakan siswa berprestasi/ mendapat <b>peringkat ${v(d.peringkat)}${d.predikat ? ' (' + esc(d.predikat) + ')' : ''}</b> dari ${v(d.jumlah)} orang siswa kelas ${v(d.kelasAngka)} di Tahun Pelajaran ${v(d.tahun)} (Semester ${v(d.semester)}).</p>
+    <p style="margin-top:14px;text-align:justify">Demikian surat keterangan ini di buat dengan sebenarnya, agar dapat dipergunakan seperlunya.</p>
+    <div style="margin-top:18px;display:flex;justify-content:flex-end">
+      <div style="position:relative;width:288px;padding-left:16px;text-align:left">
+        <p style="margin:0">Sunggal, ${fmtLong(d.tanggal)}</p>
+        <p style="margin:0 0 8px">Kepala Sekolah</p>
+        ${d.stempel ? `<div style="position:absolute;top:4px;left:-1.6cm;width:3.8cm;height:3.8cm;pointer-events:none"><img src="stempel.png" alt="Stempel" style="width:100%;height:100%;object-fit:contain;opacity:.9"></div>` : ''}
+        ${d.ttd ? `<div style="position:absolute;left:24px;top:44px;pointer-events:none"><img src="ttd%20kepsek.png" alt="Tanda tangan" style="height:2.3cm;width:auto;mix-blend-mode:multiply"></div>` : ''}
+        <p style="position:relative;z-index:1;padding-top:64px;margin:0;font-weight:700;text-decoration:underline">${esc(K.nama)}</p>
+        <p style="position:relative;z-index:1;margin:0;line-height:1.2">NIP. ${esc(K.nip)}</p>
+      </div></div>`;
+    fitPaper();
+  }
+  window.renderLain = () => {
+    $('#content').innerHTML = `
+    <div class="no-print flex gap-2 mb-4"><button class="btn bg-violet-100 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 !py-2 text-xs">${ic('award', 15)} Surat Keterangan Juara</button></div>
+    <div class="grid grid-cols-1 lg:grid-cols-[390px_minmax(0,1fr)] gap-6 items-start">
+      <div id="lainForm" class="card p-4 sm:p-5 md:p-6 min-w-0 no-print"></div>
+      <div class="min-w-0">
+        <div class="no-print flex items-center justify-between mb-3 gap-3"><p class="label !mb-0">Pratinjau surat</p>
+          <button class="btn btn-primary" onclick="lainCetak()">${ic('printer', 18)} Cetak / PDF</button></div>
+        <div id="paperWrap" class="overflow-hidden rounded-2xl shadow-xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white relative">
+          <div id="paperScaler" style="width:794px;transform-origin:top left">
+            <div id="printable-area" class="paper-sheet bg-white text-black" style="width:794px;min-height:1123px;padding:1.4cm;font-family:Arial,Helvetica,sans-serif;font-size:12pt;line-height:1.4"></div>
+          </div></div></div></div>`;
+    form(); paper(); icons(); requestAnimationFrame(fitPaper);
+    if (!S.guruFresh) { S.guruFresh = true; loadGuru(true); }
+    if (!L.loaded) { L.loaded = true; loadSiswa(true); }
+  };
 })();
 </script>
 </body>
